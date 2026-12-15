@@ -87,7 +87,7 @@ window.WatchlistPage = function WatchlistPage({
         h(
           "p",
           { className: "page-subtitle" },
-          "Click any share to view its live chart, or add stocks from Markets & Dashboard."
+          "Click any stock to view its live chart, or add stocks from Markets & Dashboard."
         )
       )
     ),
@@ -133,7 +133,9 @@ window.WatchlistPage = function WatchlistPage({
                 "tbody",
                 null,
                 watchlist.map((item) => {
-                  const stock = window.TradeLensData.STOCKS.find((s) => s.symbol === item.symbol) || {
+                  const stock =
+                    window.TradeLensData.STOCKS.find((s) => s.symbol === item.symbol) ||
+                    (window.TradeLensData.US_STOCKS || []).find((s) => s.symbol === item.symbol) || {
                     symbol: item.symbol,
                     name: item.symbol + " Ltd.",
                     price: 1000.0,

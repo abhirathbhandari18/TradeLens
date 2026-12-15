@@ -325,7 +325,7 @@ public class TradeHandler implements HttpHandler {
             if (user == null) {
                 throw new SQLException("User not found after trade execution: " + userId);
             }
-            return user.getWalletBalance();
+            return BigDecimal.valueOf(user.getWalletBalance()).setScale(2, RoundingMode.HALF_UP);
         }
     }
 

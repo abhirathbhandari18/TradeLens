@@ -33,9 +33,9 @@ public class HoldingsDAO {
                     list.add(new Holding(
                             rs.getInt("user_id"),
                             rs.getString("symbol"),
-                            rs.getString("company_name"),
                             rs.getInt("quantity"),
                             avg,
+                            rs.getString("company_name"),
                             ltp
                     ));
                 }

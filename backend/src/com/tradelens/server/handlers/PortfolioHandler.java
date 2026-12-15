@@ -79,6 +79,28 @@ public class PortfolioHandler implements HttpHandler {
                 Map<String, Object> res = new LinkedHashMap<>();
                 res.put("cash", nextBalance);
                 sendJson(exchange, 200, res);
+            } else if ("POST".equals(method) && path.endsWith("/withdraw")) {
+                Map<String, String> body = JsonUtil.parseSimpleJson(readBody(exchange));
+                double amount = Double.parseDouble(body.getOrDefault("amount", "0"));
+                if (amount <= 0) {
+                    sendError(exchange, 400, "Withdraw amount must be positive.");
+                    return;
+                }
+                User user = userDAO.findById(userId);
+                if (user == null) {
+                    sendError(exchange, 404, "User not found.");
+                    return;
+                }
+                if (user.getCashBalance() < amount) {
+                    sendError(exchange, 400, "Insufficient available margin to withdraw.");
+                    return;
+                }
+                double nextBalance = Math.round((user.getCashBalance() - amount) * 100.0) / 100.0;
+                userDAO.updateCashBalance(userId, nextBalance);
+
+                Map<String, Object> res = new LinkedHashMap<>();
+                res.put("cash", nextBalance);
+                sendJson(exchange, 200, res);
             } else {
                 sendError(exchange, 404, "Endpoint not found: " + path);
             }

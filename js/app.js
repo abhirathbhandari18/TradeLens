@@ -17,6 +17,20 @@
     const [settings, setSettings] = React.useState(() => window.TradeLensAPI.getSettings());
     const [searchQuery, setSearchQuery] = React.useState("");
     const [toast, setToast] = React.useState("");
+    const [marketStatus, setMarketStatus] = React.useState(() =>
+      window.TradeLensData.getNseMarketStatus()
+    );
+    const [usMarketStatus, setUsMarketStatus] = React.useState(() =>
+      window.TradeLensData.getUsMarketStatus()
+    );
+
+    React.useEffect(() => {
+      const id = window.setInterval(() => {
+        setMarketStatus(window.TradeLensData.getNseMarketStatus());
+        setUsMarketStatus(window.TradeLensData.getUsMarketStatus());
+      }, 1000);
+      return () => window.clearInterval(id);
+    }, []);
 
     function showToast(msg) {
       setToast(msg);
@@ -108,6 +122,16 @@
       }
     }
 
+    async function handleWithdrawFunds(amount) {
+      try {
+        const nextCash = await window.TradeLensAPI.withdrawFunds(amount);
+        setCashBalance(nextCash);
+        showToast(`Withdrew ${window.TradeLensData.formatCurrency(amount, settings.currency)} from margin`);
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
     function handleSaveSettings(nextSettings) {
       setSettings(window.TradeLensAPI.saveSettings(nextSettings));
     }
@@ -130,8 +154,12 @@
           });
     }
 
+    const allSearchable = [
+      ...(window.TradeLensData.STOCKS || []),
+      ...(window.TradeLensData.US_STOCKS || []),
+    ];
     const searchMatches = searchQuery.trim()
-      ? window.TradeLensData.STOCKS.filter(
+      ? allSearchable.filter(
           (s) =>
             s.symbol.toLowerCase().includes(searchQuery.trim().toLowerCase()) ||
             s.name.toLowerCase().includes(searchQuery.trim().toLowerCase())
@@ -145,12 +173,21 @@
       .slice(0, 2)
       .toUpperCase();
 
+    const nseCount = window.TradeLensData.STOCKS.filter((s) => s.exchange === "NSE").length;
+    const bseCount = window.TradeLensData.STOCKS.filter((s) => s.exchange === "BSE").length;
+    const usCount = window.TradeLensData.US_STOCKS.length;
+    const commCount = (window.TradeLensData.COMMODITIES || []).length;
+
     const navItems = [
       { id: "dashboard", label: "Dashboard" },
-      { id: "markets", label: "All Shares", count: window.TradeLensData.STOCKS.length },
-      { id: "watchlist", label: "Watchlist", count: watchlist.length },
       { id: "portfolio", label: "Portfolio" },
       { id: "holdings", label: "Holdings", count: holdings.length },
+      { id: "watchlist", label: "Watchlist", count: watchlist.length },
+      { id: "nse", label: "NSE Stocks", count: nseCount },
+      { id: "bse", label: "BSE Stocks", count: bseCount },
+      { id: "nasdaq", label: "US / NASDAQ", count: usCount },
+      { id: "commodities", label: "Commodities", count: commCount },
+      { id: "mutualfunds", label: "Mutual Funds", count: window.TradeLensData.MUTUAL_FUNDS.length },
       { id: "orders", label: "Orders", count: orders.length },
       { id: "settings", label: "Settings" },
       { id: "account", label: "Account" },
@@ -211,7 +248,7 @@
             ),
             h("input", {
               className: "input",
-              placeholder: "Search NSE stocks (RELIANCE, TCS...)",
+              placeholder: "Search stocks (RELIANCE, TITAN.BO, AAPL...)",
               value: searchQuery,
               onChange: (e) => setSearchQuery(e.target.value),
             }),
@@ -241,7 +278,7 @@
                     h(
                       "span",
                       { className: "mono", style: { fontSize: "12.5px" } },
-                      window.TradeLensData.formatCurrency(s.price, settings.currency)
+                      window.TradeLensData.formatStockPrice(s.price, s.exchange)
                     )
                   )
                 )
@@ -251,12 +288,19 @@
         h(
           "div",
           { className: "topbar-right" },
-          h(
-            "div",
-            { className: "data-source-tag" },
-            h("span", { className: `status-dot ${settings.apiKey ? "live" : ""}` }),
-            h("span", null, settings.apiKey ? `API: ${settings.provider}` : "NSE Demo")
-          ),
+          (() => {
+            const isViewingUs =
+              activePage === "nasdaq" ||
+              (activePage === "dashboard" &&
+                (window.TradeLensData.US_STOCKS || []).some((s) => s.symbol === selectedSymbol));
+            const activeStatus = isViewingUs ? usMarketStatus : marketStatus;
+            return h(
+              "div",
+              { className: "data-source-tag" },
+              h("span", { className: `status-dot ${activeStatus.isOpen ? "live" : ""}` }),
+              h("span", { className: "mono", style: { fontSize: "12px" } }, activeStatus.shortLabel)
+            );
+          })(),
           h(
             "button",
             {
@@ -307,16 +351,28 @@
               onToggleWatchlist: handleToggleWatchlist,
               cashBalance,
               onPlaceOrder: handlePlaceOrder,
-              onOpenMarkets: () => setActivePage("markets"),
+              onOpenMarkets: () => setActivePage("nse"),
               settings,
               onShowToast: showToast,
             }),
-          activePage === "markets" &&
+          (activePage === "nse" || activePage === "bse" || activePage === "nasdaq" || activePage === "markets") &&
             h(window.MarketsPage, {
+              exchangeFilter: activePage === "bse" ? "BSE" : activePage === "nasdaq" ? "US" : activePage === "markets" ? "All" : "NSE",
               watchlist,
               onToggleWatchlist: handleToggleWatchlist,
               onOpenChart: handleOpenChart,
               settings,
+              onShowToast: showToast,
+            }),
+          activePage === "commodities" &&
+            h(window.CommoditiesPage, {
+              onShowToast: showToast,
+            }),
+          activePage === "mutualfunds" &&
+            h(window.MutualFundsPage, {
+              cashBalance,
+              onAddFunds: handleAddFunds,
+              onWithdrawFunds: handleWithdrawFunds,
               onShowToast: showToast,
             }),
           activePage === "watchlist" &&
@@ -332,6 +388,7 @@
               holdings,
               cashBalance,
               onAddFunds: handleAddFunds,
+              onWithdrawFunds: handleWithdrawFunds,
               onOpenHoldings: () => setActivePage("holdings"),
               onOpenChart: handleOpenChart,
               settings,

@@ -8,3 +8,8 @@ db.password=your_aiven_password_here
 api.provider=tapetide
 api.baseUrl=https://api.tapetide.com/v1
 api.token=your_tapetide_token_here
+
+api.us.provider=alpaca
+api.us.baseUrl=https://data.alpaca.markets/v2
+api.us.keyId=your_alpaca_key_id_here
+api.us.secretKey=your_alpaca_secret_key_here

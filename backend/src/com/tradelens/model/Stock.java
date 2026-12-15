@@ -21,6 +21,9 @@ public class Stock {
     private BigDecimal previousClose;   // Previous market session close price
     private BigDecimal dayHigh;         // Highest traded price today
     private BigDecimal dayLow;          // Lowest traded price today
+    private BigDecimal openPrice;       // Day open price
+    private long volume;                // Traded share volume
+    private String exchange;            // NSE, BSE, NASDAQ, or NYSE
 
     /**
      * Default no-arg constructor (useful for JSON deserialization and reflection).
@@ -51,6 +54,8 @@ public class Stock {
         this.previousClose = previousClose != null ? previousClose.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
         this.dayHigh = dayHigh != null ? dayHigh.setScale(2, RoundingMode.HALF_UP) : this.currentPrice;
         this.dayLow = dayLow != null ? dayLow.setScale(2, RoundingMode.HALF_UP) : this.currentPrice;
+        this.openPrice = this.previousClose;
+        this.volume = 0L;
     }
 
     /**
@@ -133,6 +138,33 @@ public class Stock {
 
     public void setDayLow(BigDecimal dayLow) {
         this.dayLow = (dayLow != null) ? dayLow.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
+    }
+
+    public BigDecimal getOpenPrice() {
+        return openPrice != null ? openPrice : previousClose;
+    }
+
+    public void setOpenPrice(BigDecimal openPrice) {
+        this.openPrice = (openPrice != null) ? openPrice.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
+    }
+
+    public long getVolume() {
+        return volume;
+    }
+
+    public void setVolume(long volume) {
+        this.volume = Math.max(0L, volume);
+    }
+
+    public String getExchange() {
+        if (exchange != null && !exchange.isEmpty()) {
+            return exchange;
+        }
+        return (symbol != null && symbol.endsWith(".BO")) ? "BSE" : "NSE";
+    }
+
+    public void setExchange(String exchange) {
+        this.exchange = exchange;
     }
 
     @Override

@@ -23,7 +23,7 @@ window.OrdersPage = function OrdersPage({ orders, settings, onOpenChart }) {
         h(
           "p",
           { className: "page-subtitle" },
-          "Order book and executed trade history across NSE equities."
+          "Order book and executed trade history across NSE, BSE & US equities."
         )
       ),
       h(
@@ -105,7 +105,10 @@ window.OrdersPage = function OrdersPage({ orders, settings, onOpenChart }) {
                           type: "button",
                           className: "btn btn-ghost btn-sm",
                           style: { padding: "2px 6px", fontWeight: 600 },
-                          onClick: () => onOpenChart(ord.symbol),
+                          onClick: (e) => {
+                            e.stopPropagation();
+                            onOpenChart(ord.symbol);
+                          },
                         },
                         ord.symbol
                       )

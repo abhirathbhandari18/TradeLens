@@ -1,9 +1,10 @@
 /**
- * TradeLens — Markets (All Shares) Page
- * Full-width directory of all NSE shares with sector filters, sorting, and one-click chart navigation.
+ * TradeLens — Markets Page (NSE, BSE, or US/NASDAQ)
+ * Dedicated exchange directory with category/sector filters, sorting, and one-click chart navigation.
  */
 
 window.MarketsPage = function MarketsPage({
+  exchangeFilter = "NSE",
   watchlist,
   onToggleWatchlist,
   onOpenChart,
@@ -15,13 +16,31 @@ window.MarketsPage = function MarketsPage({
   const [selectedSector, setSelectedSector] = React.useState("All");
   const [sortBy, setSortBy] = React.useState("default");
   const [, setTick] = React.useState(0);
+  const [usStatus, setUsStatus] = React.useState(() => window.TradeLensData.getUsMarketStatus());
+  const [nseStatus, setNseStatus] = React.useState(() => window.TradeLensData.getNseMarketStatus());
 
-  // Auto-refresh all NSE shares every 1.8 seconds
+  React.useEffect(() => {
+    setSelectedSector("All");
+    setFilterText("");
+  }, [exchangeFilter]);
+
+  React.useEffect(() => {
+    const tId = window.setInterval(() => {
+      setUsStatus(window.TradeLensData.getUsMarketStatus());
+      setNseStatus(window.TradeLensData.getNseMarketStatus());
+    }, 1000);
+    return () => window.clearInterval(tId);
+  }, []);
+
+  // Auto-refresh NSE, BSE & US stocks every 1.8 seconds
   React.useEffect(() => {
     let active = true;
     const refreshAll = async () => {
       try {
-        await window.TradeLensAPI.fetchAllStocks();
+        await Promise.all([
+          window.TradeLensAPI.fetchAllStocks(),
+          window.TradeLensAPI.fetchAllUsStocks(),
+        ]);
         if (active) setTick((t) => t + 1);
       } catch {
         // Keep current prices if fetch fails
@@ -36,26 +55,34 @@ window.MarketsPage = function MarketsPage({
   }, []);
 
   async function handleRefreshAllClick() {
-    await window.TradeLensAPI.fetchAllStocks();
+    await Promise.all([
+      window.TradeLensAPI.fetchAllStocks(),
+      window.TradeLensAPI.fetchAllUsStocks(),
+    ]);
     setTick((t) => t + 1);
     if (onShowToast) {
-      onShowToast("Refreshed all NSE share prices");
+      onShowToast(`Refreshed ${exchangeFilter === "US" ? "US (NASDAQ & NYSE)" : exchangeFilter} stock prices`);
     }
   }
 
-  async function handleRefreshShare(e, symbol) {
+  async function handleRefreshStock(e, symbol, exchange) {
     e.stopPropagation();
     const fresh = await window.TradeLensAPI.fetchLiveQuote(symbol);
     setTick((t) => t + 1);
     if (onShowToast) {
-      onShowToast(`${symbol}: ${window.TradeLensData.formatCurrency(fresh.price, settings.currency)}`);
+      onShowToast(`${symbol}: ${window.TradeLensData.formatStockPrice(fresh.price, exchange)}`);
     }
   }
 
-  const allStocks = window.TradeLensData.STOCKS;
-  const sectors = ["All", ...Array.from(new Set(allStocks.map((s) => s.sector)))];
+  const exchangeStocks =
+    exchangeFilter === "US"
+      ? (window.TradeLensData.US_STOCKS || [])
+      : (window.TradeLensData.STOCKS || []).filter((s) =>
+          exchangeFilter === "All" ? true : s.exchange === exchangeFilter
+        );
+  const sectors = ["All", ...Array.from(new Set(exchangeStocks.map((s) => s.sector)))];
 
-  let visibleStocks = allStocks.filter((s) => {
+  let visibleStocks = exchangeStocks.filter((s) => {
     const matchesSector = selectedSector === "All" || s.sector === selectedSector;
     const q = filterText.trim().toLowerCase();
     const matchesQuery =
@@ -107,11 +134,15 @@ window.MarketsPage = function MarketsPage({
       h(
         "div",
         null,
-        h("h1", { className: "page-title" }, "All NSE Shares"),
+        h("h1", { className: "page-title" },
+          exchangeFilter === "NSE" ? "NSE Stocks" : exchangeFilter === "BSE" ? "BSE Stocks" : exchangeFilter === "US" ? "US Stocks (NASDAQ & NYSE)" : "All Stocks"
+        ),
         h(
           "p",
           { className: "page-subtitle" },
-          `Browse all ${allStocks.length} listed shares. Click any row to open its chart and trade.`
+          exchangeFilter === "US"
+            ? `Browse ${exchangeStocks.length} listed US stocks · ${usStatus.label} (09:30–16:00 ET, Mon–Fri)`
+            : `Browse ${exchangeStocks.length} listed ${exchangeFilter} stocks · ${nseStatus.label} (09:15–15:30 IST, Mon–Fri)`
         )
       ),
       h(
@@ -149,10 +180,10 @@ window.MarketsPage = function MarketsPage({
       )
     ),
 
-    // Sector Filter Pills
+    // Category / Sector Filter Pills
     h(
       "div",
-      { style: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 } },
+      { style: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16, alignItems: "center" } },
       sectors.map((sec) =>
         h(
           "button",
@@ -167,15 +198,15 @@ window.MarketsPage = function MarketsPage({
       )
     ),
 
-    // All Shares Table
+    // Stocks Table
     h(
       "div",
       { className: "card" },
       h(
         "div",
         { className: "card-header" },
-        h("h2", { className: "card-title" }, "NSE Equity Screener"),
-        h("span", { className: "text-muted", style: { fontSize: "12.5px" } }, `Showing ${visibleStocks.length} of ${allStocks.length} shares`)
+        h("h2", { className: "card-title" }, `${exchangeFilter === "US" ? "NASDAQ & NYSE" : exchangeFilter} Equity Screener`),
+        h("span", { className: "text-muted", style: { fontSize: "12.5px" } }, `Showing ${visibleStocks.length} of ${exchangeStocks.length} stocks`)
       ),
       h(
         "div",
@@ -189,7 +220,7 @@ window.MarketsPage = function MarketsPage({
             h(
               "tr",
               null,
-              h("th", null, "Share"),
+              h("th", null, "Stock"),
               h("th", null, "Sector"),
               h("th", null, "7D Trend"),
               h("th", null, "LTP"),
@@ -217,7 +248,12 @@ window.MarketsPage = function MarketsPage({
                 h(
                   "td",
                   null,
-                  h("div", { style: { fontWeight: 600 } }, stock.symbol),
+                  h(
+                    "div",
+                    { style: { display: "flex", alignItems: "center", gap: 6 } },
+                    h("span", { style: { fontWeight: 600 } }, stock.symbol),
+                    h("span", { className: "stock-exchange" }, stock.exchange || "NSE")
+                  ),
                   h("div", { className: "text-muted", style: { fontSize: "12px" } }, stock.name)
                 ),
                 h("td", { className: "text-muted", style: { fontSize: "12.5px" } }, stock.sector),
@@ -225,7 +261,7 @@ window.MarketsPage = function MarketsPage({
                 h(
                   "td",
                   { className: "mono", style: { fontWeight: 600 } },
-                  window.TradeLensData.formatCurrency(stock.price, settings.currency)
+                  window.TradeLensData.formatStockPrice(stock.price, stock.exchange)
                 ),
                 h(
                   "td",
@@ -239,7 +275,7 @@ window.MarketsPage = function MarketsPage({
                 h(
                   "td",
                   { className: "mono text-muted", style: { fontSize: "12px" } },
-                  `${window.TradeLensData.formatCurrency(stock.high, settings.currency)} / ${window.TradeLensData.formatCurrency(stock.low, settings.currency)}`
+                  `${window.TradeLensData.formatStockPrice(stock.high, stock.exchange)} / ${window.TradeLensData.formatStockPrice(stock.low, stock.exchange)}`
                 ),
                 h("td", { className: "mono" }, stock.volume),
                 h("td", { className: "mono" }, stock.marketCap),
@@ -253,7 +289,7 @@ window.MarketsPage = function MarketsPage({
                       type: "button",
                       className: "btn btn-secondary btn-sm",
                       style: { marginRight: 6 },
-                      onClick: (e) => handleRefreshShare(e, stock.symbol),
+                      onClick: (e) => handleRefreshStock(e, stock.symbol, stock.exchange),
                     },
                     "↻ Live"
                   ),

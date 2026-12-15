@@ -1,6 +1,7 @@
 out/
 bin/
 certs/
+ca.pem
 db-error.txt
 TestDBConnection.java
 bhumika-db-review.java

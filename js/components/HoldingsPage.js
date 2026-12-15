@@ -41,7 +41,9 @@ window.HoldingsPage = function HoldingsPage({
   }
 
   const enriched = holdings.map((item) => {
-    const stock = window.TradeLensData.STOCKS.find((s) => s.symbol === item.symbol) || {
+    const stock =
+      window.TradeLensData.STOCKS.find((s) => s.symbol === item.symbol) ||
+      (window.TradeLensData.US_STOCKS || []).find((s) => s.symbol === item.symbol) || {
       symbol: item.symbol,
       name: item.symbol + " Ltd.",
       price: item.avgPrice,

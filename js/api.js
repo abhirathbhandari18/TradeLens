@@ -87,11 +87,25 @@ window.TradeLensAPI = (() => {
   function normalizeStock(s) {
     if (!s) return s;
     const price = Number(s.currentPrice ?? s.price ?? 0);
-    const open = Number(s.previousClose ?? s.open ?? price);
-    const change = Number(s.priceChange ?? s.change ?? (price - open));
+    const prevClose = Number(s.previousClose ?? price);
+    const open = Number(s.openPrice ?? s.open ?? prevClose);
+    const change = Number(s.priceChange ?? s.change ?? (price - prevClose));
     const changePercent = Number(
-      s.changePercentage ?? s.changePercent ?? (open > 0 ? (change / open) * 100 : 0)
+      s.changePercentage ?? s.changePercent ?? (prevClose > 0 ? (change / prevClose) * 100 : 0)
     );
+    const existing = window.TradeLensData
+      ? window.TradeLensData.STOCKS.find((x) => x.symbol === s.symbol) ||
+        window.TradeLensData.US_STOCKS.find((x) => x.symbol === s.symbol)
+      : null;
+
+    const rawVol = s.volume;
+    const formattedVol =
+      typeof rawVol === "number" && rawVol > 0
+        ? window.TradeLensData.formatCompactVolume(rawVol)
+        : rawVol && rawVol !== "0"
+        ? String(rawVol)
+        : (existing && existing.volume) || "—";
+
     return {
       symbol: s.symbol,
       name: s.companyName || s.name || s.symbol + " Ltd.",
@@ -99,13 +113,14 @@ window.TradeLensAPI = (() => {
       sector: s.sector || "Equity",
       price: Number(price.toFixed(2)),
       open: Number(open.toFixed(2)),
+      previousClose: Number(prevClose.toFixed(2)),
       high: Number((s.dayHigh ?? s.high ?? price).toFixed(2)),
       low: Number((s.dayLow ?? s.low ?? price).toFixed(2)),
       change: Number(change.toFixed(2)),
       changePercent: Number(changePercent.toFixed(2)),
-      volume: s.volume || "2.4M",
-      marketCap: s.marketCap || "—",
-      peRatio: s.peRatio || "—",
+      volume: formattedVol,
+      marketCap: s.marketCap || (existing && existing.marketCap) || "—",
+      peRatio: s.peRatio || (existing && existing.peRatio) || "—",
       isLive: true,
     };
   }
@@ -354,6 +369,26 @@ window.TradeLensAPI = (() => {
     }
   }
 
+  async function withdrawFunds(amount) {
+    const amt = Number(amount);
+    if (!amt || amt <= 0) throw new Error("Withdraw amount must be positive.");
+    try {
+      const data = await apiFetch("/portfolio/withdraw", {
+        method: "POST",
+        body: JSON.stringify({ amount: amt }),
+      });
+      return Number(data.cash);
+    } catch (err) {
+      if (!isNetworkError(err)) throw err;
+      ensureLocalSeeds();
+      const current = readLocal("cash", 145000.0);
+      if (current < amt) throw new Error("Insufficient available margin to withdraw.");
+      const next = Number((current - amt).toFixed(2));
+      writeLocal("cash", next);
+      return next;
+    }
+  }
+
   async function placeOrder({ symbol, side, orderType, qty, price }) {
     try {
       const endpoint = side === "SELL" ? "/sell" : "/buy";
@@ -411,7 +446,7 @@ window.TradeLensAPI = (() => {
         }
       } else {
         if (idx === -1 || holdings[idx].qty < quantity) {
-          throw new Error(`You do not have ${quantity} shares of ${symbol} to sell.`);
+          throw new Error(`You do not have ${quantity} stocks of ${symbol} to sell.`);
         }
         cash = Number((cash + total).toFixed(2));
         if (holdings[idx].qty === quantity) holdings.splice(idx, 1);
@@ -501,8 +536,8 @@ window.TradeLensAPI = (() => {
       }
       return normalized;
     } catch {
-      // Simulate subtle live ticks when Java server is offline so graphs still move
-      if (window.TradeLensData) {
+      // Only simulate live ticks during NSE hours (Mon-Fri, 09:15-15:30 IST); hold steady when closed
+      if (window.TradeLensData && window.TradeLensData.isNseMarketOpen()) {
         window.TradeLensData.STOCKS.forEach((s) => {
           const delta = (Math.random() - 0.495) * s.price * 0.0025;
           s.price = Number(Math.max(10, s.price + delta).toFixed(2));
@@ -516,26 +551,49 @@ window.TradeLensAPI = (() => {
     }
   }
 
-  async function fetchLiveQuote(symbol) {
+  async function fetchAllUsStocks() {
     try {
-      const raw = await apiFetch(`/stocks?symbol=${encodeURIComponent(symbol)}`, {
-        method: "GET",
-      });
+      const rawList = await apiFetch("/us-stocks", { method: "GET" });
+      const normalized = Array.isArray(rawList) ? rawList.map(normalizeStock) : [];
+      if (normalized.length > 0 && window.TradeLensData) {
+        normalized.forEach((live) => {
+          live.isUs = true;
+          const target = window.TradeLensData.US_STOCKS.find((s) => s.symbol === live.symbol);
+          if (target) Object.assign(target, live);
+          else window.TradeLensData.US_STOCKS.push(live);
+        });
+      }
+      return normalized;
+    } catch {
+      return window.TradeLensData ? window.TradeLensData.US_STOCKS : [];
+    }
+  }
+
+  async function fetchLiveQuote(symbol) {
+    const isUs = window.TradeLensData && window.TradeLensData.US_STOCKS.some((s) => s.symbol === symbol);
+    try {
+      const endpoint = isUs ? `/us-stocks?symbol=${encodeURIComponent(symbol)}` : `/stocks?symbol=${encodeURIComponent(symbol)}`;
+      const raw = await apiFetch(endpoint, { method: "GET" });
       const normalized = normalizeStock(raw);
+      if (isUs) normalized.isUs = true;
       if (window.TradeLensData) {
-        const target = window.TradeLensData.STOCKS.find((s) => s.symbol === normalized.symbol);
+        const arr = isUs ? window.TradeLensData.US_STOCKS : window.TradeLensData.STOCKS;
+        const target = arr.find((s) => s.symbol === normalized.symbol);
         if (target) Object.assign(target, normalized);
       }
       return normalized;
     } catch {
-      const stock = window.TradeLensData.STOCKS.find((s) => s.symbol === symbol);
+      const arr = isUs ? window.TradeLensData.US_STOCKS : window.TradeLensData.STOCKS;
+      const stock = arr.find((s) => s.symbol === symbol);
       if (stock) {
-        const delta = (Math.random() - 0.495) * stock.price * 0.0025;
-        stock.price = Number(Math.max(10, stock.price + delta).toFixed(2));
-        stock.change = Number((stock.price - stock.open).toFixed(2));
-        stock.changePercent = stock.open > 0 ? Number(((stock.change / stock.open) * 100).toFixed(2)) : 0;
-        stock.high = Math.max(stock.high, stock.price);
-        stock.low = Math.min(stock.low, stock.price);
+        if (!isUs && window.TradeLensData.isNseMarketOpen()) {
+          const delta = (Math.random() - 0.495) * stock.price * 0.0025;
+          stock.price = Number(Math.max(10, stock.price + delta).toFixed(2));
+          stock.change = Number((stock.price - stock.open).toFixed(2));
+          stock.changePercent = stock.open > 0 ? Number(((stock.change / stock.open) * 100).toFixed(2)) : 0;
+          stock.high = Math.max(stock.high, stock.price);
+          stock.low = Math.min(stock.low, stock.price);
+        }
         return { ...stock, isLive: false };
       }
       return {
@@ -557,6 +615,67 @@ window.TradeLensAPI = (() => {
     }
   }
 
+  async function fetchIndices() {
+    try {
+      const list = await apiFetch("/indices", { method: "GET" });
+      if (Array.isArray(list) && list.length > 0 && window.TradeLensData) {
+        list.forEach((live) => {
+          const target = window.TradeLensData.INDICES.find((i) => i.symbol === live.symbol);
+          if (target) Object.assign(target, live);
+        });
+        return list;
+      }
+    } catch {
+      if (window.TradeLensData && window.TradeLensData.isNseMarketOpen()) {
+        window.TradeLensData.INDICES.forEach((idx) => {
+          const delta = (Math.random() - 0.495) * idx.price * 0.0012;
+          idx.price = Number((idx.price + delta).toFixed(2));
+          idx.change = Number((idx.price - idx.previousClose).toFixed(2));
+          idx.changePercent = idx.previousClose > 0 ? Number(((idx.change / idx.previousClose) * 100).toFixed(2)) : 0;
+        });
+      }
+    }
+    return window.TradeLensData ? window.TradeLensData.INDICES : [];
+  }
+
+  async function fetchMutualFunds() {
+    try {
+      const list = await apiFetch("/mutual-funds", { method: "GET" });
+      if (Array.isArray(list) && list.length > 0 && window.TradeLensData) {
+        window.TradeLensData.MUTUAL_FUNDS.splice(0, window.TradeLensData.MUTUAL_FUNDS.length, ...list);
+        return list;
+      }
+    } catch {
+      // Fallback to local seed when offline
+    }
+    return window.TradeLensData ? window.TradeLensData.MUTUAL_FUNDS : [];
+  }
+
+  async function fetchMutualFundHistory(schemeCode) {
+    try {
+      const res = await apiFetch(`/mutual-funds/history?code=${encodeURIComponent(schemeCode)}`, { method: "GET" });
+      if (res && Array.isArray(res.data)) return res;
+    } catch {
+      // Direct fallback to public mfapi.in if backend is offline
+      const resp = await fetch(`https://api.mfapi.in/mf/${encodeURIComponent(schemeCode)}`);
+      if (resp.ok) return resp.json();
+    }
+    return { data: [] };
+  }
+
+  async function fetchCommodities() {
+    try {
+      const list = await apiFetch("/commodities", { method: "GET" });
+      if (Array.isArray(list) && list.length > 0 && window.TradeLensData) {
+        window.TradeLensData.COMMODITIES.splice(0, window.TradeLensData.COMMODITIES.length, ...list);
+        return list;
+      }
+    } catch {
+      // Fallback to local seed when offline
+    }
+    return window.TradeLensData ? window.TradeLensData.COMMODITIES : [];
+  }
+
   return {
     getSession,
     getToken,
@@ -567,6 +686,7 @@ window.TradeLensAPI = (() => {
     updateAccount,
     getPortfolio,
     addFunds,
+    withdrawFunds,
     placeOrder,
     getWatchlist,
     addToWatchlist,
@@ -574,6 +694,11 @@ window.TradeLensAPI = (() => {
     getSettings,
     saveSettings,
     fetchAllStocks,
+    fetchAllUsStocks,
+    fetchMutualFunds,
+    fetchMutualFundHistory,
+    fetchCommodities,
     fetchLiveQuote,
+    fetchIndices,
   };
 })();

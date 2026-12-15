@@ -8,6 +8,7 @@ window.PortfolioPage = function PortfolioPage({
   holdings,
   cashBalance,
   onAddFunds,
+  onWithdrawFunds,
   onOpenHoldings,
   onOpenChart,
   settings,
@@ -37,7 +38,9 @@ window.PortfolioPage = function PortfolioPage({
   }, []);
 
   const enriched = holdings.map((item) => {
-    const stock = window.TradeLensData.STOCKS.find((s) => s.symbol === item.symbol) || {
+    const stock =
+      window.TradeLensData.STOCKS.find((s) => s.symbol === item.symbol) ||
+      (window.TradeLensData.US_STOCKS || []).find((s) => s.symbol === item.symbol) || {
       symbol: item.symbol,
       name: item.symbol + " Ltd.",
       price: item.avgPrice,
@@ -340,17 +343,19 @@ window.PortfolioPage = function PortfolioPage({
           h(
             "div",
             { className: "card-header" },
-            h("h2", { className: "card-title" }, "Add Virtual Funds")
+            h("h2", { className: "card-title" }, "Manage Margin Funds"),
+            h("span", { className: "mono text-muted", style: { fontSize: "12px" } }, `Avail: ${window.TradeLensData.formatCurrency(cashBalance, settings.currency)}`)
           ),
           h(
             "form",
             {
               className: "card-body",
               onSubmit: handleDeposit,
-              style: { display: "flex", gap: 10, alignItems: "center" },
+              style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" },
             },
             h("input", {
               className: "input mono",
+              style: { flex: 1, minWidth: 160 },
               type: "number",
               min: 100,
               step: "100",
@@ -358,7 +363,24 @@ window.PortfolioPage = function PortfolioPage({
               value: fundInput,
               onChange: (e) => setFundInput(e.target.value),
             }),
-            h("button", { type: "submit", className: "btn btn-primary" }, "+ Deposit")
+            h("button", { type: "submit", className: "btn btn-primary" }, "+ Deposit"),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "btn btn-danger",
+                onClick: () => {
+                  const amt = Number(fundInput);
+                  if (!amt || amt <= 0) {
+                    onShowToast("Enter a valid amount in INR.");
+                    return;
+                  }
+                  onWithdrawFunds(amt);
+                  setFundInput("");
+                },
+              },
+              "- Withdraw"
+            )
           )
         )
       )
@@ -372,7 +394,7 @@ window.PortfolioPage = function PortfolioPage({
         "div",
         { className: "card-header" },
         h("h2", { className: "card-title" }, "Portfolio Breakdown"),
-        h("span", { className: "text-muted", style: { fontSize: "12.5px" } }, "Click any share to view its chart")
+        h("span", { className: "text-muted", style: { fontSize: "12.5px" } }, "Click any stock to view its chart")
       ),
       enriched.length === 0
         ? h(
@@ -392,7 +414,7 @@ window.PortfolioPage = function PortfolioPage({
                 h(
                   "tr",
                   null,
-                  h("th", null, "Share"),
+                  h("th", null, "Stock"),
                   h("th", null, "Sector"),
                   h("th", null, "Weight"),
                   h("th", null, "Qty"),

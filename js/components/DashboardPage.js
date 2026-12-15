@@ -21,6 +21,17 @@ window.DashboardPage = function DashboardPage({
   const [chartType, setChartType] = React.useState(settings.defaultChartType || "area");
   const [customTicker, setCustomTicker] = React.useState("");
   const [liveSeries, setLiveSeries] = React.useState([]);
+  const [indices, setIndices] = React.useState(() => window.TradeLensData.INDICES || []);
+  const [marketStatus, setMarketStatus] = React.useState(() =>
+    window.TradeLensData.getNseMarketStatus()
+  );
+
+  React.useEffect(() => {
+    const id = window.setInterval(() => {
+      setMarketStatus(window.TradeLensData.getNseMarketStatus());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   // Quick Order Ticket state
   const [orderSide, setOrderSide] = React.useState("BUY");
@@ -32,6 +43,7 @@ window.DashboardPage = function DashboardPage({
   React.useEffect(() => {
     const baseStock =
       window.TradeLensData.STOCKS.find((s) => s.symbol === selectedSymbol) ||
+      window.TradeLensData.US_STOCKS.find((s) => s.symbol === selectedSymbol) ||
       window.TradeLensData.STOCKS[0];
     setLiveSeries(
       window.TradeLensData.generateSeries(selectedSymbol, baseStock.price, timeframe)
@@ -41,6 +53,7 @@ window.DashboardPage = function DashboardPage({
   const appendLiveTick = React.useCallback(
     (freshQuote) => {
       if (!freshQuote || typeof freshQuote.price !== "number") return;
+      if (!window.TradeLensData.isNseMarketOpen()) return;
       const nextPrice = Number(freshQuote.price.toFixed(2));
       const nowLabel =
         timeframe === "1D"
@@ -93,17 +106,26 @@ window.DashboardPage = function DashboardPage({
   React.useEffect(() => {
     loadQuote(selectedSymbol);
 
-    // Poll Java backend every 1.8 seconds so prices and the graph move live
+    // Poll Java backend every 1.8 seconds for stocks & Sensex/Nifty/BankNifty indices
     const pollId = window.setInterval(async () => {
       try {
-        await window.TradeLensAPI.fetchAllStocks();
-        const fresh = await window.TradeLensAPI.fetchLiveQuote(selectedSymbol);
-        setQuote(fresh);
-        appendLiveTick(fresh);
+        const [, , freshIndices] = await Promise.all([
+          window.TradeLensAPI.fetchAllStocks(),
+          window.TradeLensAPI.fetchLiveQuote(selectedSymbol).then((fresh) => {
+            setQuote(fresh);
+            appendLiveTick(fresh);
+          }),
+          window.TradeLensAPI.fetchIndices(),
+        ]);
+        if (freshIndices) setIndices([...freshIndices]);
       } catch {
         // Keep last displayed quote if backend is temporarily unreachable
       }
     }, 1800);
+
+    window.TradeLensAPI.fetchIndices().then((res) => {
+      if (res) setIndices([...res]);
+    });
 
     return () => window.clearInterval(pollId);
   }, [selectedSymbol, settings.apiKey, settings.provider, loadQuote, appendLiveTick]);
@@ -111,7 +133,13 @@ window.DashboardPage = function DashboardPage({
   const activeStock =
     quote ||
     window.TradeLensData.STOCKS.find((s) => s.symbol === selectedSymbol) ||
+    window.TradeLensData.US_STOCKS.find((s) => s.symbol === selectedSymbol) ||
     window.TradeLensData.STOCKS[0];
+
+  const displayCurrency =
+    activeStock.exchange === "NASDAQ" || activeStock.exchange === "NYSE"
+      ? "USD_NATIVE"
+      : settings.currency;
 
   const isWatchlisted = watchlist.some((w) => w.symbol === activeStock.symbol);
 
@@ -162,14 +190,7 @@ window.DashboardPage = function DashboardPage({
       h(
         "div",
         null,
-        h("h1", { className: "page-title" }, "Market Dashboard"),
-        h(
-          "p",
-          { className: "page-subtitle" },
-          activeStock.isLive
-            ? `Live NSE quote via ${settings.provider} API`
-            : "Showing NSE preview data · Add an API key in Settings for live quotes"
-        )
+        h("h1", { className: "page-title" }, "Market Dashboard")
       ),
       h(
         "form",
@@ -183,6 +204,46 @@ window.DashboardPage = function DashboardPage({
         }),
         h("button", { type: "submit", className: "btn btn-secondary" }, "Load")
       )
+    ),
+
+    // Top Live Indices Bar (Sensex, Nifty 50, Bank Nifty)
+    h(
+      "div",
+      { className: "indices-bar" },
+      indices.map((idx) => {
+        const up = (idx.change ?? 0) >= 0;
+        return h(
+          "div",
+          { key: idx.symbol, className: "index-card" },
+          h(
+            "div",
+            null,
+            h("div", { className: "index-name" }, idx.name),
+            h(
+              "div",
+              { className: "index-price" },
+              Number(idx.price || 0).toLocaleString("en-IN", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })
+            )
+          ),
+          h(
+            "div",
+            { style: { textAlign: "right" } },
+            h(
+              "span",
+              { className: `pill-badge ${up ? "pill-gain" : "pill-loss"}` },
+              `${up ? "+" : ""}${Number(idx.changePercent || 0).toFixed(2)}%`
+            ),
+            h(
+              "div",
+              { className: `mono ${up ? "text-gain" : "text-loss"}`, style: { fontSize: "11.5px", marginTop: 3 } },
+              `${up ? "+" : ""}${Number(idx.change || 0).toFixed(2)}`
+            )
+          )
+        );
+      })
     ),
 
     // Top 4 Market Strip
@@ -250,7 +311,7 @@ window.DashboardPage = function DashboardPage({
                 h(
                   "span",
                   { className: "stock-price-big" },
-                  window.TradeLensData.formatCurrency(activeStock.price, settings.currency)
+                  window.TradeLensData.formatStockPrice(activeStock.price, activeStock.exchange)
                 ),
                 h(
                   "span",
@@ -293,7 +354,7 @@ window.DashboardPage = function DashboardPage({
             onTimeframeChange: setTimeframe,
             chartType,
             onChartTypeChange: setChartType,
-            currency: settings.currency,
+            currency: displayCurrency,
             isPositive,
           }),
 
@@ -304,19 +365,19 @@ window.DashboardPage = function DashboardPage({
               "div",
               { className: "stat-box" },
               h("div", { className: "stat-label" }, "Open"),
-              h("div", { className: "stat-value" }, window.TradeLensData.formatCurrency(activeStock.open, settings.currency))
+              h("div", { className: "stat-value" }, window.TradeLensData.formatStockPrice(activeStock.open, activeStock.exchange))
             ),
             h(
               "div",
               { className: "stat-box" },
               h("div", { className: "stat-label" }, "Day High"),
-              h("div", { className: "stat-value" }, window.TradeLensData.formatCurrency(activeStock.high, settings.currency))
+              h("div", { className: "stat-value" }, window.TradeLensData.formatStockPrice(activeStock.high, activeStock.exchange))
             ),
             h(
               "div",
               { className: "stat-box" },
               h("div", { className: "stat-label" }, "Day Low"),
-              h("div", { className: "stat-value" }, window.TradeLensData.formatCurrency(activeStock.low, settings.currency))
+              h("div", { className: "stat-value" }, window.TradeLensData.formatStockPrice(activeStock.low, activeStock.exchange))
             ),
             h(
               "div",

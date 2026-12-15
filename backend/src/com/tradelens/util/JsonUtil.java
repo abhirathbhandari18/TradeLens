@@ -77,11 +77,14 @@ public final class JsonUtil {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("symbol", s.getSymbol());
         m.put("companyName", s.getCompanyName());
+        m.put("exchange", s.getExchange());
         m.put("sector", s.getSector());
         m.put("currentPrice", s.getCurrentPrice());
         m.put("previousClose", s.getPreviousClose());
+        m.put("openPrice", s.getOpenPrice());
         m.put("dayHigh", s.getDayHigh());
         m.put("dayLow", s.getDayLow());
+        m.put("volume", s.getVolume());
         m.put("priceChange", s.getPriceChange());
         m.put("changePercentage", s.getChangePercentage());
         return mapToJson(m);
