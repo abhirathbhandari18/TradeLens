@@ -8,7 +8,12 @@ public class TradeLensServer {
 
     public static void main(String[] args) {
         try {
-            HttpServerApp app = new HttpServerApp(DEFAULT_PORT);
+            int port = DEFAULT_PORT;
+            String envPort = System.getenv("PORT");
+            if (envPort != null && !envPort.trim().isEmpty()) {
+                port = Integer.parseInt(envPort.trim());
+            }
+            HttpServerApp app = new HttpServerApp(port);
             app.start();
 
             Runtime.getRuntime().addShutdownHook(new Thread(app::stop, "TradeLens-Shutdown"));

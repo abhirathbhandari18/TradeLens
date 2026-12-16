@@ -6,7 +6,13 @@
  */
 
 window.TradeLensAPI = (() => {
-  const DEFAULT_BACKEND_URL = "http://localhost:8080/api";
+  const LOCAL_BACKEND_URL = "http://localhost:8080/api";
+  const CLOUD_BACKEND_URL = "https://tradelens-backend.onrender.com/api";
+  const isLocalHost =
+    window.location.protocol === "file:" ||
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1";
+  const DEFAULT_BACKEND_URL = isLocalHost ? LOCAL_BACKEND_URL : CLOUD_BACKEND_URL;
   const SESSION_KEY = "tradelens_auth";
   const SETTINGS_KEY = "tradelens_ui_settings";
   const LOCAL_PREFIX = "tradelens_local_";
